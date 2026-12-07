@@ -1,1 +1,29 @@
-# BLOOD-LEGION-AI
+---
+title: BLOOD LEGION AI
+emoji: 🌑
+colorFrom: red
+colorTo: gray
+sdk: gradio
+sdk_version: 5.49.1
+python_version: "3.11"
+app_file: app.py
+pinned: false
+---
+
+# BLOOD LEGION AI
+
+Україномовна хмарна студія для генерації відео з тексту. Wan 2.1 T2V 1.3B, MP4, 16 кадрів/с. Доступні 832×480 та 480×832, приблизно 2 або 4 секунди.
+
+## Hugging Face Spaces
+
+Створи окремий Gradio Space, перенеси README.md, app.py та requirements.txt у корінь і вибери **ZeroGPU**. Перший запуск завантажує модель. Обчислення відбуваються на Hugging Face. ZeroGPU має чергу та квоту. Готові файли тимчасові, тому завантажуй їх після генерації.
+
+## HTTP API для Android
+
+1. На HTTPS-домені застосунку Space виконай POST `/gradio_api/call/generate`. Передай JSON `{"data":["A slow camera move through a gothic castle under a red moon","16:9","2 с"]}` з `Content-Type: application/json`.
+2. Візьми `event_id` з відповіді й відкрий GET `/gradio_api/call/generate/<event_id>` як SSE. Залиш з’єднання відкритим до фінального `complete` або `error`.
+3. У події `complete` прочитай URL MP4 з об’єкта відео (перший елемент масиву, поле `video.url`). Завантаж файл із того самого HTTPS-домену. Для Space з обмеженим доступом потрібна авторизація Hugging Face. Токен власника не слід вбудовувати в APK.
+
+## Перевірка після розгортання
+
+Запусти короткий приклад через API, завантаж результат і перевір в Android-програвачі. Для 16:9 очікується MP4 832×480, 16 кадрів/с. Після першого тесту перевір той самий сценарій через Gradio.

@@ -1,0 +1,8 @@
+spaces
+torch==2.8.0
+diffusers==0.35.2
+transformers==4.56.2
+accelerate==1.10.1
+sentencepiece==0.2.1
+imageio==2.37.0
+imageio-ffmpeg==0.6.0
