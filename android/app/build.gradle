@@ -1,0 +1,14 @@
+plugins { id 'com.android.application' version '8.7.3' }
+
+android {
+    namespace 'ua.bloodlegion.ai'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'ua.bloodlegion.ai'
+        minSdk 29
+        targetSdk 34
+        versionCode 1
+        versionName '0.1.0'
+    }
+}
