@@ -13,6 +13,11 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.LinearGradient;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffXfermode;
+import android.graphics.Shader;
+import android.view.WindowManager;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.view.WindowInsets;
@@ -159,6 +164,11 @@ public final class MainActivity extends Activity {
     }
 
     private void fullscreen(boolean enabled) {
+        WindowManager.LayoutParams attributes = getWindow().getAttributes();
+        attributes.layoutInDisplayCutoutMode = enabled
+            ? WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            : WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT;
+        getWindow().setAttributes(attributes);
         View decor = getWindow().getDecorView();
         if (android.os.Build.VERSION.SDK_INT >= 30) {
             WindowInsetsController controller = getWindow().getInsetsController();
@@ -241,14 +251,14 @@ public final class MainActivity extends Activity {
     }
 
     private static final class PosterLayout {
-        private static final float BUTTONS = .515f;
-        private static final float NAVIGATION = .81f;
+        private static final float OVERLAY_START = .34f;
         final int width;
         final int height;
         final float left;
         final float artworkWidth;
         final float artworkHeight;
-        final float freeHeight;
+        final float top;
+        final boolean layered;
 
         PosterLayout(int width, int height) {
             this.width = width;
@@ -256,7 +266,8 @@ public final class MainActivity extends Activity {
             artworkWidth = Math.min(width, height * 1199f / 1312f);
             artworkHeight = artworkWidth * 1312f / 1199f;
             left = (width - artworkWidth) / 2;
-            freeHeight = Math.max(0, height - artworkHeight);
+            top = Math.max(0, height - artworkHeight);
+            layered = artworkWidth > 0 && top > artworkHeight * .22f;
         }
 
         int x(float fraction) {
@@ -264,42 +275,56 @@ public final class MainActivity extends Activity {
         }
 
         int y(float fraction) {
-            float gap = fraction >= NAVIGATION ? freeHeight : fraction >= BUTTONS ? freeHeight * .42f : 0;
-            return Math.round(fraction * artworkHeight + gap);
+            return Math.round(top + fraction * artworkHeight);
         }
     }
 
     private final class PosterArtwork extends View {
-        private final Bitmap artwork = BitmapFactory.decodeResource(getResources(), R.drawable.blood_home);
-        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        private final Bitmap poster = BitmapFactory.decodeResource(getResources(), R.drawable.blood_home);
+        private final Bitmap characters = BitmapFactory.decodeResource(getResources(), R.drawable.blood_hero);
+        private final Paint imagePaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        private final Paint fadePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
         PosterArtwork() {
             super(MainActivity.this);
+            fadePaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
         }
 
         @Override protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
             PosterLayout layout = new PosterLayout(getWidth(), getHeight());
             if (layout.width == 0 || layout.height == 0) return;
-            int sourceW = artwork.getWidth();
-            int sourceH = artwork.getHeight();
-            int textureTop = Math.round(sourceH * .79f);
-            int textureBottom = Math.round(sourceH * .832f);
-            paint.setAlpha(255);
-            canvas.drawBitmap(artwork, new Rect(0, textureTop, sourceW, textureBottom),
-                new Rect(0, 0, layout.width, layout.height), paint);
-            canvas.drawColor(0x580b0208);
-            drawBand(canvas, layout, 0, PosterLayout.BUTTONS, 0);
-            drawBand(canvas, layout, PosterLayout.BUTTONS, PosterLayout.NAVIGATION, layout.freeHeight * .42f);
-            drawBand(canvas, layout, PosterLayout.NAVIGATION, 1, layout.freeHeight);
+            if (!layout.layered) {
+                canvas.drawBitmap(poster, null, new RectF(layout.left, layout.top,
+                    layout.left + layout.artworkWidth, layout.height), imagePaint);
+                return;
+            }
+
+            float overlayTop = layout.top + PosterLayout.OVERLAY_START * layout.artworkHeight;
+            float blendHeight = layout.artworkHeight * .09f;
+            float heroHeight = Math.min(layout.height, overlayTop + 2 * blendHeight);
+            drawCharacters(canvas, heroHeight, layout.width);
+
+            int band = canvas.saveLayer(layout.left, overlayTop,
+                layout.left + layout.artworkWidth, layout.height, null);
+            int sourceTop = Math.round(poster.getHeight() * PosterLayout.OVERLAY_START);
+            canvas.drawBitmap(poster, new Rect(0, sourceTop, poster.getWidth(), poster.getHeight()),
+                new RectF(layout.left, overlayTop, layout.left + layout.artworkWidth, layout.height), imagePaint);
+            fadePaint.setShader(new LinearGradient(0, overlayTop, 0, overlayTop + blendHeight,
+                Color.TRANSPARENT, Color.WHITE, Shader.TileMode.CLAMP));
+            canvas.drawRect(layout.left, overlayTop, layout.left + layout.artworkWidth, layout.height, fadePaint);
+            canvas.restoreToCount(band);
         }
 
-        private void drawBand(Canvas canvas, PosterLayout layout, float from, float to, float offset) {
-            Rect source = new Rect(0, Math.round(from * artwork.getHeight()), artwork.getWidth(),
-                Math.round(to * artwork.getHeight()));
-            RectF destination = new RectF(layout.left, from * layout.artworkHeight + offset,
-                layout.left + layout.artworkWidth, to * layout.artworkHeight + offset);
-            canvas.drawBitmap(artwork, source, destination, paint);
+        private void drawCharacters(Canvas canvas, float height, int width) {
+            float scale = Math.max(width / (float) characters.getWidth(), height / characters.getHeight());
+            float artWidth = characters.getWidth() * scale;
+            float left = (width - artWidth) / 2;
+            int clip = canvas.save();
+            canvas.clipRect(0, 0, width, height);
+            canvas.drawBitmap(characters, null,
+                new RectF(left, 0, left + artWidth, characters.getHeight() * scale), imagePaint);
+            canvas.restoreToCount(clip);
         }
     }
 
