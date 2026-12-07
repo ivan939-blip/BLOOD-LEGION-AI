@@ -9,6 +9,14 @@ import android.os.Bundle;
 import android.os.Environment;
 import android.view.View;
 import android.graphics.Color;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Rect;
+import android.graphics.RectF;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.content.res.ColorStateList;
@@ -75,7 +83,7 @@ public final class MainActivity extends Activity {
         prompt.setTextColor(0xffffe5eb);
         prompt.setHintTextColor(0xffcc9ea7);
         panel.addView(prompt);
-        aspect = select(panel, "Формат кадру", "16:9", "9:16");
+        aspect = select(panel, "Формат кадру", "9:16", "16:9");
         duration = select(panel, "Тривалість", "2 с", "4 с");
         generate = button(panel, "Створити відео", this::startGeneration);
         button(panel, "Відкрити Colab", () -> startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(COLAB))));
@@ -139,6 +147,7 @@ public final class MainActivity extends Activity {
         }
         studio.setVisibility(View.GONE);
         home.setVisibility(View.VISIBLE);
+        fullscreen(true);
     }
 
     private void showStudio(boolean music) {
@@ -146,6 +155,21 @@ public final class MainActivity extends Activity {
         prompt.setHint(music ? "Опиши візуальну сцену для кліпу" : "Опиши сцену для відео");
         home.setVisibility(View.GONE);
         studio.setVisibility(View.VISIBLE);
+        fullscreen(false);
+    }
+
+    private void fullscreen(boolean enabled) {
+        View decor = getWindow().getDecorView();
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController controller = getWindow().getInsetsController();
+            if (controller == null) return;
+            controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            if (enabled) controller.hide(WindowInsets.Type.systemBars());
+            else controller.show(WindowInsets.Type.systemBars());
+        } else {
+            decor.setSystemUiVisibility(enabled ? View.SYSTEM_UI_FLAG_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY : 0);
+        }
     }
 
     private void showProjects() {
@@ -178,9 +202,7 @@ public final class MainActivity extends Activity {
         PosterHome() {
             super(MainActivity.this);
             setBackgroundColor(Color.BLACK);
-            ImageView artwork = new ImageView(MainActivity.this);
-            artwork.setImageResource(R.drawable.blood_home);
-            artwork.setScaleType(ImageView.ScaleType.FIT_XY);
+            View artwork = new PosterArtwork();
             artwork.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             addView(artwork, new FrameLayout.LayoutParams(-1, -1));
             target("AI SERIES", () -> showStudio(false));
@@ -202,17 +224,12 @@ public final class MainActivity extends Activity {
         @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
             int width = r - l;
             int height = b - t;
-            float scale = Math.min(width / 1199f, height / 1312f);
-            int artW = Math.round(1199 * scale);
-            int artH = Math.round(1312 * scale);
-            int left = (width - artW) / 2;
-            int top = (height - artH) / 2;
-            place(getChildAt(0), left, top, left + artW, top + artH);
+            PosterLayout layout = new PosterLayout(width, height);
+            place(getChildAt(0), 0, 0, width, height);
             for (int index = 0; index < areas.length; index++) {
                 float[] area = areas[index];
-                place(getChildAt(index + 1), left + Math.round(area[0] * artW),
-                    top + Math.round(area[1] * artH), left + Math.round(area[2] * artW),
-                    top + Math.round(area[3] * artH));
+                place(getChildAt(index + 1), layout.x(area[0]), layout.y(area[1]),
+                    layout.x(area[2]), layout.y(area[3]));
             }
         }
 
@@ -220,6 +237,69 @@ public final class MainActivity extends Activity {
             child.measure(MeasureSpec.makeMeasureSpec(r - l, MeasureSpec.EXACTLY),
                 MeasureSpec.makeMeasureSpec(b - t, MeasureSpec.EXACTLY));
             child.layout(l, t, r, b);
+        }
+    }
+
+    private static final class PosterLayout {
+        private static final float BUTTONS = .515f;
+        private static final float NAVIGATION = .81f;
+        final int width;
+        final int height;
+        final float left;
+        final float artworkWidth;
+        final float artworkHeight;
+        final float freeHeight;
+
+        PosterLayout(int width, int height) {
+            this.width = width;
+            this.height = height;
+            artworkWidth = Math.min(width, height * 1199f / 1312f);
+            artworkHeight = artworkWidth * 1312f / 1199f;
+            left = (width - artworkWidth) / 2;
+            freeHeight = Math.max(0, height - artworkHeight);
+        }
+
+        int x(float fraction) {
+            return Math.round(left + fraction * artworkWidth);
+        }
+
+        int y(float fraction) {
+            float gap = fraction >= NAVIGATION ? freeHeight : fraction >= BUTTONS ? freeHeight * .42f : 0;
+            return Math.round(fraction * artworkHeight + gap);
+        }
+    }
+
+    private final class PosterArtwork extends View {
+        private final Bitmap artwork = BitmapFactory.decodeResource(getResources(), R.drawable.blood_home);
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+
+        PosterArtwork() {
+            super(MainActivity.this);
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            PosterLayout layout = new PosterLayout(getWidth(), getHeight());
+            if (layout.width == 0 || layout.height == 0) return;
+            int sourceW = artwork.getWidth();
+            int sourceH = artwork.getHeight();
+            int textureTop = Math.round(sourceH * .79f);
+            int textureBottom = Math.round(sourceH * .832f);
+            paint.setAlpha(255);
+            canvas.drawBitmap(artwork, new Rect(0, textureTop, sourceW, textureBottom),
+                new Rect(0, 0, layout.width, layout.height), paint);
+            canvas.drawColor(0x580b0208);
+            drawBand(canvas, layout, 0, PosterLayout.BUTTONS, 0);
+            drawBand(canvas, layout, PosterLayout.BUTTONS, PosterLayout.NAVIGATION, layout.freeHeight * .42f);
+            drawBand(canvas, layout, PosterLayout.NAVIGATION, 1, layout.freeHeight);
+        }
+
+        private void drawBand(Canvas canvas, PosterLayout layout, float from, float to, float offset) {
+            Rect source = new Rect(0, Math.round(from * artwork.getHeight()), artwork.getWidth(),
+                Math.round(to * artwork.getHeight()));
+            RectF destination = new RectF(layout.left, from * layout.artworkHeight + offset,
+                layout.left + layout.artworkWidth, to * layout.artworkHeight + offset);
+            canvas.drawBitmap(artwork, source, destination, paint);
         }
     }
 
