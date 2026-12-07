@@ -8,6 +8,10 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.os.Environment;
 import android.view.View;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.content.res.ColorStateList;
 import android.widget.*;
 import java.io.*;
 import java.net.*;
@@ -21,6 +25,10 @@ public final class MainActivity extends Activity {
         "https://colab.research.google.com/github/ivan939-blip/BLOOD-LEGION-AI/blob/main/BLOOD-LEGION-480p-Colab.ipynb";
     private static final String SPACE_HOST = "ivan939-blip-blood-legion-ai.hf.space";
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private FrameLayout root;
+    private PosterHome home;
+    private ScrollView studio;
+    private TextView studioTitle;
     private TextView status;
     private EditText prompt;
     private Spinner aspect;
@@ -39,21 +47,33 @@ public final class MainActivity extends Activity {
         int padding = (int) (20 * getResources().getDisplayMetrics().density);
         panel.setPadding(padding, padding, padding, padding);
         panel.setBackgroundColor(0xff15090f);
-        ScrollView scroll = new ScrollView(this);
-        scroll.addView(panel);
-        setContentView(scroll);
+        root = new FrameLayout(this);
+        root.setBackgroundColor(0xff080407);
+        studio = new ScrollView(this);
+        studio.setFillViewport(true);
+        studio.addView(panel);
+        root.addView(studio, new FrameLayout.LayoutParams(-1, -1));
+        home = new PosterHome();
+        root.addView(home, new FrameLayout.LayoutParams(-1, -1));
+        setContentView(root);
+        getWindow().setStatusBarColor(0xff080407);
+        getWindow().setNavigationBarColor(0xff080407);
+        showHome();
 
-        TextView title = new TextView(this);
-        title.setText("BLOOD LEGION AI");
-        title.setTextSize(30);
-        title.setTextColor(0xffff7890);
-        panel.addView(title);
+        button(panel, "‹ Головна", this::showHome);
+        studioTitle = new TextView(this);
+        studioTitle.setTextSize(26);
+        studioTitle.setTextColor(0xffffa3ad);
+        studioTitle.setPadding(0, dp(12), 0, dp(8));
+        panel.addView(studioTitle);
         status = new TextView(this);
         status.setTextColor(0xfff3dce3);
         panel.addView(status);
         prompt = new EditText(this);
         prompt.setHint("Опиши сцену для відео");
         prompt.setMinLines(3);
+        prompt.setTextColor(0xffffe5eb);
+        prompt.setHintTextColor(0xffcc9ea7);
         panel.addView(prompt);
         aspect = select(panel, "Формат кадру", "16:9", "9:16");
         duration = select(panel, "Тривалість", "2 с", "4 с");
@@ -91,8 +111,116 @@ public final class MainActivity extends Activity {
         Button button = new Button(this);
         button.setText(label);
         button.setOnClickListener(view -> action.run());
-        panel.addView(button);
+        button.setAllCaps(false);
+        int[][] states = {{-android.R.attr.state_enabled}, {}};
+        button.setTextColor(new ColorStateList(states, new int[]{0xffaa7b85, 0xffffe7ea}));
+        GradientDrawable surface = new GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xff541722, 0xff210b13});
+        surface.setCornerRadius(dp(10));
+        surface.setStroke(dp(1), 0xffad4455);
+        button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x55ff7288), surface, null));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, dp(48));
+        params.topMargin = dp(8);
+        panel.addView(button, params);
         return button;
+    }
+
+    private int dp(int amount) {
+        return Math.round(amount * getResources().getDisplayMetrics().density);
+    }
+
+    private void showHome() {
+        if (player != null && player.isPlaying()) player.pause();
+        View focused = getCurrentFocus();
+        if (focused != null) {
+            getSystemService(android.view.inputmethod.InputMethodManager.class)
+                .hideSoftInputFromWindow(focused.getWindowToken(), 0);
+            focused.clearFocus();
+        }
+        studio.setVisibility(View.GONE);
+        home.setVisibility(View.VISIBLE);
+    }
+
+    private void showStudio(boolean music) {
+        studioTitle.setText(music ? "AI MUSIC VIDEO" : "AI SERIES");
+        prompt.setHint(music ? "Опиши візуальну сцену для кліпу" : "Опиши сцену для відео");
+        home.setVisibility(View.GONE);
+        studio.setVisibility(View.VISIBLE);
+    }
+
+    private void showProjects() {
+        AlertDialog.Builder dialog = new AlertDialog.Builder(this).setTitle("Проєкти")
+            .setMessage(video == null ? "У цьому сеансі ще немає відео." : "Останнє відео готове до перегляду.")
+            .setPositiveButton("Завантаження", (window, which) ->
+                startActivity(new Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)))
+            .setNegativeButton("Закрити", null);
+        if (video != null) dialog.setNeutralButton("Переглянути", (window, which) -> {
+            showStudio(false);
+            player.start();
+        });
+        dialog.show();
+    }
+
+    @Override public void onBackPressed() {
+        if (studio.getVisibility() == View.VISIBLE) showHome();
+        else super.onBackPressed();
+    }
+
+    private final class PosterHome extends FrameLayout {
+        private final float[][] areas = {
+            {.23f, .53f, .85f, .65f},
+            {.23f, .66f, .85f, .79f},
+            {.06f, .84f, .38f, .99f},
+            {.38f, .84f, .64f, .99f},
+            {.64f, .84f, .96f, .99f}
+        };
+
+        PosterHome() {
+            super(MainActivity.this);
+            setBackgroundColor(Color.BLACK);
+            ImageView artwork = new ImageView(MainActivity.this);
+            artwork.setImageResource(R.drawable.blood_home);
+            artwork.setScaleType(ImageView.ScaleType.FIT_XY);
+            artwork.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            addView(artwork, new FrameLayout.LayoutParams(-1, -1));
+            target("AI SERIES", () -> showStudio(false));
+            target("AI MUSIC VIDEO", () -> showStudio(true));
+            target("Головна", MainActivity.this::showHome);
+            target("Проєкти", MainActivity.this::showProjects);
+            target("Налаштування", MainActivity.this::settings);
+        }
+
+        private void target(String label, Runnable action) {
+            Button area = new Button(MainActivity.this);
+            area.setContentDescription(label);
+            area.setBackground(new RippleDrawable(ColorStateList.valueOf(0x66ff596b), null,
+                new android.graphics.drawable.ColorDrawable(Color.WHITE)));
+            area.setOnClickListener(view -> action.run());
+            addView(area, new FrameLayout.LayoutParams(-1, -1));
+        }
+
+        @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
+            int width = r - l;
+            int height = b - t;
+            float scale = Math.min(width / 1199f, height / 1312f);
+            int artW = Math.round(1199 * scale);
+            int artH = Math.round(1312 * scale);
+            int left = (width - artW) / 2;
+            int top = (height - artH) / 2;
+            place(getChildAt(0), left, top, left + artW, top + artH);
+            for (int index = 0; index < areas.length; index++) {
+                float[] area = areas[index];
+                place(getChildAt(index + 1), left + Math.round(area[0] * artW),
+                    top + Math.round(area[1] * artH), left + Math.round(area[2] * artW),
+                    top + Math.round(area[3] * artH));
+            }
+        }
+
+        private void place(View child, int l, int t, int r, int b) {
+            child.measure(MeasureSpec.makeMeasureSpec(r - l, MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(b - t, MeasureSpec.EXACTLY));
+            child.layout(l, t, r, b);
+        }
     }
 
     private void settings() {
