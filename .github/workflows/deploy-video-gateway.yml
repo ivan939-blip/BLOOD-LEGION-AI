@@ -1,0 +1,58 @@
+name: Deploy BLOOD LEGION video gateway
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: blood-legion-video-gateway
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check deployment credentials
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.BLOOD_LEGION_CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.BLOOD_LEGION_CLOUDFLARE_ACCOUNT_ID }}
+          MAGIC_HOUR_API_KEY: ${{ secrets.MAGIC_HOUR_API_KEY }}
+          BLOOD_LEGION_ACCESS_TOKEN: ${{ secrets.BLOOD_LEGION_ACCESS_TOKEN }}
+        run: |
+          for name in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID MAGIC_HOUR_API_KEY BLOOD_LEGION_ACCESS_TOKEN; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::Missing deployment setting: $name"
+              exit 1
+            fi
+          done
+          if [[ ! "$BLOOD_LEGION_ACCESS_TOKEN" =~ ^[A-Za-z0-9._~-]{32,256}$ ]]; then
+            echo "::error::The gateway access code must contain 32–256 supported characters."
+            exit 1
+          fi
+          node --check gateway/worker.mjs
+
+      - name: Deploy the independent Worker
+        id: deploy
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.BLOOD_LEGION_CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.BLOOD_LEGION_CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: gateway
+          command: deploy
+          secrets: |
+            MAGIC_HOUR_API_KEY
+            BLOOD_LEGION_ACCESS_TOKEN
+        env:
+          MAGIC_HOUR_API_KEY: ${{ secrets.MAGIC_HOUR_API_KEY }}
+          BLOOD_LEGION_ACCESS_TOKEN: ${{ secrets.BLOOD_LEGION_ACCESS_TOKEN }}
+
+      - name: Check access protection and free-plan balance
+        env:
+          GATEWAY_URL: ${{ steps.deploy.outputs.deployment-url }}
+          BLOOD_LEGION_ACCESS_TOKEN: ${{ secrets.BLOOD_LEGION_ACCESS_TOKEN }}
+        run: |
+          python gateway/check_deployment.py
