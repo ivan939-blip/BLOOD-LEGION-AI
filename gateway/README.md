@@ -4,6 +4,8 @@
 
 | Джерело | Робота в застосунку |
 | --- | --- |
+| Авто | Magic Hour → Agnes → Wan при підтвердженій нестачі кредитів |
+| Agnes · Video 2.5 Flash | Опційний API; 720p, 4 секунди |
 | Magic Hour · LTX-2.5 | Через окремий шлюз після налаштування або через сторінку Magic Hour у браузері |
 | Wan 2.1 · Hugging Face | Через Gradio після підключення GPU |
 | Wan 2.1 · Colab | Відкриває існуючий ноутбук у браузері |
@@ -12,7 +14,7 @@ Magic Hour Basic: 300 стартових кредитів. По 100 щодня �
 
 ## Приватний шлюз для Magic Hour
 
-`gateway/worker.mjs` призначений для окремого Cloudflare Worker. База Android задається в **Налаштування → Сервер Magic Hour**. Провайдерський ключ вводиться лише в секрети Cloudflare. Застосунку потрібні адреса Worker та окремий випадковий код доступу завдовжки від 32 символів.
+`gateway/worker.mjs` призначений для окремого Cloudflare Worker. База Android задається в **Налаштування → Сервер генерації**. Провайдерський ключ вводиться лише в секрети Cloudflare. Застосунку потрібні адреса Worker та окремий випадковий код доступу завдовжки від 32 символів.
 
 ```sh
 npx wrangler secret put MAGIC_HOUR_API_KEY --config gateway/wrangler.toml
@@ -24,3 +26,9 @@ npx wrangler deploy --config gateway/wrangler.toml
 
 - [Magic Hour: правила кредитів](https://help.magichour.ai/en/articles/12612555-understanding-credits)
 - [Magic Hour: баланс і статус плану](https://docs.magichour.ai/api-reference/account/get-account-details)
+
+## Автоматичний вибір
+
+Android надсилає `provider: "auto"`. Шлюз використовує Magic Hour, а після підтвердженої нестачі кредитів може надіслати той самий опис та співвідношення кадру в Agnes. Agnes працює лише за наявності секрету `AGNES_API_KEY` і змінної `AGNES_FREE_ACCESS_CONFIRMED=true`. Перед увімкненням треба перевірити у провайдера, що для цього ключа доступна безкоштовна Video 2.5 Flash. Денну квоту цього ключа API шлюзу не визначає.
+
+Якщо шлюз відхиляє створення завдання через кредити, Android переходить на Wan у Hugging Face, коли прямий режим увімкнено, або відкриває Colab. Після отримання ID застосунок опитує лише початкового провайдера. Помилки мережі, таймаут і неоднозначні відповіді не запускають дубль.

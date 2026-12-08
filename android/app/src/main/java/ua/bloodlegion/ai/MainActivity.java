@@ -37,7 +37,7 @@ public final class MainActivity extends Activity {
     private static final String COLAB =
         "https://colab.research.google.com/github/ivan939-blip/BLOOD-LEGION-AI/blob/main/BLOOD-LEGION-480p-Colab.ipynb";
     private static final String MAGIC_WEB = "https://magichour.ai/products/text-to-video";
-    private static final int WAN = 0, MAGIC = 1, COLAB_MODE = 2;
+    private static final int WAN = 0, MAGIC = 1, COLAB_MODE = 2, AGNES = 3, AUTO = 4;
     private int provider;
     private String gateway = "";
     private String gatewayToken = "";
@@ -61,7 +61,7 @@ public final class MainActivity extends Activity {
         super.onCreate(state);
         android.content.SharedPreferences preferences = getPreferences(MODE_PRIVATE);
         direct = preferences.getBoolean("direct", false);
-        provider = preferences.getInt("provider", WAN);
+        provider = preferences.getInt("provider", AUTO);
         gateway = preferences.getString("gateway", "");
         gatewayToken = preferences.getString("gatewayToken", "");
         LinearLayout panel = new LinearLayout(this);
@@ -347,14 +347,15 @@ public final class MainActivity extends Activity {
                     getPreferences(MODE_PRIVATE).edit().putBoolean("direct", enabled).apply();
                     refresh();
                 })
-            .setNeutralButton("Сервер Magic Hour", (dialog, which) -> configureGateway())
+            .setNeutralButton("Сервер генерації", (dialog, which) -> configureGateway())
             .setPositiveButton("Готово", null).show();
     }
 
     private boolean busy;
 
     private void chooseProvider() {
-        String[] names = {"Wan 2.1 · Hugging Face", "Magic Hour · LTX-2.5", "Wan 2.1 · Colab"};
+        String[] names = {"Wan 2.1 · Hugging Face", "Magic Hour · LTX-2.5", "Wan 2.1 · Colab",
+            "Agnes · Video 2.5 Flash", "Авто · Magic Hour → Agnes → Wan"};
         new AlertDialog.Builder(this).setTitle("Вибрати генератор")
             .setSingleChoiceItems(names, provider, (dialog, selection) -> {
                 provider = selection;
@@ -379,7 +380,7 @@ public final class MainActivity extends Activity {
         token.setHint("Код доступу до сервера");
         token.setText(gatewayToken);
         fields.addView(token);
-        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Сервер Magic Hour")
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Сервер генерації")
             .setView(fields).setPositiveButton("Зберегти", null).setNegativeButton("Скасувати", null).create();
         dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
             String address = endpoint.getText().toString().trim().replaceAll("/+$", "");
@@ -407,14 +408,18 @@ public final class MainActivity extends Activity {
     }
 
     private void refresh() {
-        generate.setEnabled(!busy && (provider != WAN || direct));
+        generate.setEnabled(!busy && (provider != WAN || direct) && (provider != AGNES || !gateway.isEmpty()));
         generate.setText(provider == COLAB_MODE ? "Відкрити Colab"
-            : provider == MAGIC && gateway.isEmpty() ? "Відкрити Magic Hour" : "Створити відео");
+            : (provider == MAGIC || provider == AUTO) && gateway.isEmpty() ? "Відкрити Magic Hour" : "Створити відео");
         duration.setEnabled(provider == WAN);
         if (busy) return;
         if (provider == MAGIC) {
             status.setText(gateway.isEmpty() ? "Magic Hour · безкоштовний генератор у браузері."
                 : "Magic Hour · 480p, 3 с. Перевір баланс перед запуском.");
+        } else if (provider == AGNES || provider == AUTO) {
+            status.setText(gateway.isEmpty() ? "Сервер автоматичної генерації ще не налаштовано."
+                : provider == AGNES ? "Agnes · 720p, 4 с. Потрібен активований безкоштовний доступ."
+                : "Авто · Magic Hour 480p, потім Agnes 720p або Wan при нестачі кредитів.");
         } else if (provider == COLAB_MODE) {
             status.setText("Wan 2.1 · генерація у ноутбуці Colab.");
         } else {
@@ -424,7 +429,7 @@ public final class MainActivity extends Activity {
     }
 
     private void checkLimits() {
-        if (provider != MAGIC || gateway.isEmpty()) {
+        if ((provider != MAGIC && provider != AGNES && provider != AUTO) || gateway.isEmpty()) {
             String detail = provider == MAGIC
                 ? "На сторінці Magic Hour є окрема денна квота. Basic: +100 кредитів на день вручну, максимум 7 отримань."
                 : "Фіксований денний ліміт для цього генератора не підтверджено. Перевір доступність GPU у сервісі.";
@@ -438,9 +443,13 @@ public final class MainActivity extends Activity {
             String details;
             try {
                 JSONObject data = gatewayRequest(base, token, "/v1/limits", null);
-                details = "Баланс: " + data.getInt("credits") + " кредитів. Орієнтир за 3 с: "
-                    + data.getInt("reference_cost") + ". Basic: +100 кредитів на день вручну, максимум 7 отримань."
-                    + (data.optBoolean("free_mode_available") ? "" : "\nСервер не підтвердив безкоштовний режим.");
+                details = data.isNull("credits") ? "Magic Hour не налаштовано."
+                    : "Magic Hour: " + data.getInt("credits") + " кредитів. Орієнтир за 3 с: "
+                        + data.getInt("reference_cost") + ". Basic: +100 кредитів на день вручну, максимум 7 отримань."
+                        + (data.optBoolean("free_mode_available") ? "" : "\nСервер не підтвердив безкоштовний режим.");
+                details += data.optBoolean("agnes_available")
+                    ? "\nAgnes увімкнено. Денну квоту перевіряє провайдер."
+                    : "\nAgnes не увімкнено.";
             } catch (Exception error) {
                 details = "Баланс недоступний. Перевір адресу сервера та код доступу.";
             }
@@ -454,8 +463,8 @@ public final class MainActivity extends Activity {
 
     private void startGeneration() {
         int selected = provider;
-        if (selected == COLAB_MODE || (selected == MAGIC && gateway.isEmpty())) {
-            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(selected == MAGIC ? MAGIC_WEB : COLAB)));
+        if (selected == COLAB_MODE || ((selected == MAGIC || selected == AUTO) && gateway.isEmpty())) {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(selected == COLAB_MODE ? COLAB : MAGIC_WEB)));
             return;
         }
         String text = prompt.getText().toString().trim();
@@ -467,17 +476,39 @@ public final class MainActivity extends Activity {
         String length = duration.getSelectedItem().toString();
         String base = gateway;
         String token = gatewayToken;
+        boolean wanEnabled = direct;
         busy = true;
         refresh();
         status.setText("Перевіряю сервер і запускаю генерацію…");
         worker.execute(() -> {
             try {
-                URL result = selected == MAGIC ? magicVideo(base, token, text, shape) : requestVideo(text, shape, length);
+                URL result;
+                try {
+                    result = selected == WAN ? requestVideo(text, shape, length)
+                        : gatewayVideo(base, token, text, shape, selected);
+                } catch (SubmissionQuota quota) {
+                    if (selected != AUTO) throw quota;
+                    if (!wanEnabled) {
+                        runOnUiThread(() -> {
+                            if (isDestroyed()) return;
+                            busy = false;
+                            refresh();
+                            status.setText("Кредити вичерпано. Відкриваю Wan 2.1 у Colab.");
+                            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(COLAB)));
+                        });
+                        return;
+                    }
+                    runOnUiThread(() -> {
+                        if (!isDestroyed()) status.setText("Кредити вичерпано. Перемикаюсь на Wan 2.1.");
+                    });
+                    result = requestVideo(text, shape, length);
+                }
+                URL output = result;
                 runOnUiThread(() -> {
                     if (isDestroyed()) return;
                     busy = false;
                     refresh();
-                    video = Uri.parse(result.toString());
+                    video = Uri.parse(output.toString());
                     player.setVisibility(View.VISIBLE);
                     player.setVideoURI(video);
                     player.start();
@@ -496,8 +527,12 @@ public final class MainActivity extends Activity {
         });
     }
 
-    private static final class GatewayFailure extends IOException {
+    private static class GatewayFailure extends IOException {
         GatewayFailure(String message) { super(message); }
+    }
+
+    private static final class SubmissionQuota extends GatewayFailure {
+        SubmissionQuota() { super("Вибраний генератор вичерпав кредити."); }
     }
 
     private static JSONObject gatewayRequest(String base, String token, String path, JSONObject body)
@@ -515,8 +550,9 @@ public final class MainActivity extends Activity {
                 }
             }
             int status = connection.getResponseCode();
-            if (status == 402) throw new GatewayFailure("Не вистачає кредитів Magic Hour.");
-            if (status == 429) throw new GatewayFailure("Magic Hour обмежив частоту запитів. Спробуй пізніше.");
+            if (status == 402 && body != null) throw new SubmissionQuota();
+            if (status == 402) throw new GatewayFailure("Провайдер повернув помилку кредитів під час перевірки завдання.");
+            if (status == 429) throw new GatewayFailure("Провайдер обмежив частоту запитів. Спробуй пізніше.");
             if (status == 409) throw new GatewayFailure("Сервер не підтвердив безкоштовний режим.");
             if (status == 401) throw new GatewayFailure("Сервер відхилив код доступу.");
             if (status != 200 && status != 202) throw new IOException("Gateway status " + status);
@@ -532,10 +568,11 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private static URL magicVideo(String base, String token, String prompt, String aspect) throws Exception {
-        JSONObject body = new JSONObject().put("prompt", prompt).put("aspect", aspect);
+    private static URL gatewayVideo(String base, String token, String prompt, String aspect, int provider) throws Exception {
+        String name = provider == AGNES ? "agnes" : provider == AUTO ? "auto" : "magic";
+        JSONObject body = new JSONObject().put("prompt", prompt).put("aspect", aspect).put("provider", name);
         String id = gatewayRequest(base, token, "/v1/videos", body).getString("id");
-        if (!id.matches("[A-Za-z0-9_-]{1,128}")) throw new IOException("Invalid video ID");
+        if (!id.matches("[A-Za-z0-9_-]{1,135}")) throw new IOException("Invalid video ID");
         for (int attempt = 0; attempt < 60; attempt++) {
             Thread.sleep(3000);
             JSONObject job = gatewayRequest(base, token, "/v1/videos/" + id, null);
@@ -548,12 +585,12 @@ public final class MainActivity extends Activity {
                     return output;
                 case "error":
                 case "canceled":
-                    throw new GatewayFailure("Magic Hour не завершив генерацію.");
+                    throw new GatewayFailure("Провайдер не завершив генерацію.");
                 default:
                     break;
             }
         }
-        throw new GatewayFailure("Magic Hour ще обробляє відео. Перевір проєкти на сайті.");
+        throw new GatewayFailure("Провайдер ще обробляє відео. Перевір проєкти на сайті.");
     }
 
     private static URL requestVideo(String prompt, String aspect, String duration) throws Exception {
