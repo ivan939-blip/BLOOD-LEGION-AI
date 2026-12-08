@@ -34,9 +34,18 @@ jobs:
             exit 1
           fi
           node --check gateway/worker.mjs
+          curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" https://api.cloudflare.com/client/v4/user/tokens/verify | python -c 'import json,sys; d=json.load(sys.stdin); assert d.get("success") is True and d.get("result",{}).get("status")=="active", "Cloudflare token is not active"'
 
       - name: Deploy the independent Worker
         id: deploy
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.BLOOD_LEGION_CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.BLOOD_LEGION_CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: gateway
+          command: deploy
+
+      - name: Configure Worker secrets
         uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.BLOOD_LEGION_CLOUDFLARE_API_TOKEN }}
