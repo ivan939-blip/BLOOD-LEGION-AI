@@ -1,0 +1,3 @@
+name = "blood-legion-video-gateway"
+main = "worker.mjs"
+compatibility_date = "2026-12-08"

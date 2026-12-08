@@ -37,3 +37,5 @@ pinned: false
 ## Android
 
 Клієнт у каталозі `android/`. GitHub Actions збирає debug APK із назвою артефакта `BLOOD-LEGION-AI-Android`. Кнопка Colab відкриває наявний ноутбук у браузері. Після запуску Gradio у налаштуваннях можна ввімкнути прямий шлях через HTTPS-домен проєкту. Клієнт перевіряє контракт API перед запитом і зберігає MP4 у Downloads.
+
+Див. [генератори та ліміти](gateway/README.md).

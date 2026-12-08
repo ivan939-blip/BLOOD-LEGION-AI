@@ -36,6 +36,11 @@ import org.json.*;
 public final class MainActivity extends Activity {
     private static final String COLAB =
         "https://colab.research.google.com/github/ivan939-blip/BLOOD-LEGION-AI/blob/main/BLOOD-LEGION-480p-Colab.ipynb";
+    private static final String MAGIC_WEB = "https://magichour.ai/products/text-to-video";
+    private static final int WAN = 0, MAGIC = 1, COLAB_MODE = 2;
+    private int provider;
+    private String gateway = "";
+    private String gatewayToken = "";
     private static final String SPACE_HOST = "ivan939-blip-blood-legion-ai.hf.space";
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private FrameLayout root;
@@ -54,7 +59,11 @@ public final class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        direct = getPreferences(MODE_PRIVATE).getBoolean("direct", false);
+        android.content.SharedPreferences preferences = getPreferences(MODE_PRIVATE);
+        direct = preferences.getBoolean("direct", false);
+        provider = preferences.getInt("provider", WAN);
+        gateway = preferences.getString("gateway", "");
+        gatewayToken = preferences.getString("gatewayToken", "");
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
         int padding = (int) (20 * getResources().getDisplayMetrics().density);
@@ -91,6 +100,8 @@ public final class MainActivity extends Activity {
         aspect = select(panel, "Формат кадру", "9:16", "16:9");
         duration = select(panel, "Тривалість", "2 с", "4 с");
         generate = button(panel, "Створити відео", this::startGeneration);
+        button(panel, "Вибрати генератор", this::chooseProvider);
+        button(panel, "Перевірити ліміти", this::checkLimits);
         button(panel, "Відкрити Colab", () -> startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(COLAB))));
         button(panel, "Налаштування", this::settings);
         player = new VideoView(this);
@@ -336,20 +347,117 @@ public final class MainActivity extends Activity {
                     getPreferences(MODE_PRIVATE).edit().putBoolean("direct", enabled).apply();
                     refresh();
                 })
+            .setNeutralButton("Сервер Magic Hour", (dialog, which) -> configureGateway())
             .setPositiveButton("Готово", null).show();
     }
 
     private boolean busy;
 
+    private void chooseProvider() {
+        String[] names = {"Wan 2.1 · Hugging Face", "Magic Hour · LTX-2.5", "Wan 2.1 · Colab"};
+        new AlertDialog.Builder(this).setTitle("Вибрати генератор")
+            .setSingleChoiceItems(names, provider, (dialog, selection) -> {
+                provider = selection;
+                getPreferences(MODE_PRIVATE).edit().putInt("provider", selection).apply();
+                refresh();
+                dialog.dismiss();
+            }).setNegativeButton("Закрити", null).show();
+    }
+
+    private void configureGateway() {
+        LinearLayout fields = new LinearLayout(this);
+        fields.setOrientation(LinearLayout.VERTICAL);
+        fields.setPadding(dp(20), 0, dp(20), 0);
+        EditText endpoint = new EditText(this);
+        endpoint.setSingleLine();
+        endpoint.setHint("HTTPS-адреса сервера");
+        endpoint.setText(gateway);
+        fields.addView(endpoint);
+        EditText token = new EditText(this);
+        token.setSingleLine();
+        token.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        token.setHint("Код доступу до сервера");
+        token.setText(gatewayToken);
+        fields.addView(token);
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Сервер Magic Hour")
+            .setView(fields).setPositiveButton("Зберегти", null).setNegativeButton("Скасувати", null).create();
+        dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+            String address = endpoint.getText().toString().trim().replaceAll("/+$", "");
+            String access = token.getText().toString().trim();
+            if (!address.isEmpty()) {
+                Uri uri = Uri.parse(address);
+                if (!"https".equals(uri.getScheme()) || uri.getHost() == null || uri.getUserInfo() != null
+                    || uri.getQuery() != null || uri.getFragment() != null) {
+                    endpoint.setError("Введи HTTPS-адресу сервера без параметрів.");
+                    return;
+                }
+                if (!access.matches("[A-Za-z0-9._~-]{32,256}")) {
+                    token.setError("Перевір код доступу до сервера.");
+                    return;
+                }
+            }
+            gateway = address;
+            gatewayToken = address.isEmpty() ? "" : access;
+            getPreferences(MODE_PRIVATE).edit().putString("gateway", gateway)
+                .putString("gatewayToken", gatewayToken).apply();
+            refresh();
+            dialog.dismiss();
+        }));
+        dialog.show();
+    }
+
     private void refresh() {
-        generate.setEnabled(direct && !busy);
-        if (!busy) {
-            status.setText(direct ? "Перед запуском застосунок перевірить API."
-                : "Hugging Face очікує на GPU. Для генерації відкрий Colab.");
+        generate.setEnabled(!busy && (provider != WAN || direct));
+        generate.setText(provider == COLAB_MODE ? "Відкрити Colab"
+            : provider == MAGIC && gateway.isEmpty() ? "Відкрити Magic Hour" : "Створити відео");
+        duration.setEnabled(provider == WAN);
+        if (busy) return;
+        if (provider == MAGIC) {
+            status.setText(gateway.isEmpty() ? "Magic Hour · безкоштовний генератор у браузері."
+                : "Magic Hour · 480p, 3 с. Перевір баланс перед запуском.");
+        } else if (provider == COLAB_MODE) {
+            status.setText("Wan 2.1 · генерація у ноутбуці Colab.");
+        } else {
+            status.setText(direct ? "Wan 2.1 · перед запуском застосунок перевірить API."
+                : "Hugging Face очікує на GPU. Вибери інший генератор.");
         }
     }
 
+    private void checkLimits() {
+        if (provider != MAGIC || gateway.isEmpty()) {
+            String detail = provider == MAGIC
+                ? "На сторінці Magic Hour є окрема денна квота. Basic: +100 кредитів на день вручну, максимум 7 отримань."
+                : "Фіксований денний ліміт для цього генератора не підтверджено. Перевір доступність GPU у сервісі.";
+            new AlertDialog.Builder(this).setTitle("Ліміти генерації").setMessage(detail)
+                .setPositiveButton("Готово", null).show();
+            return;
+        }
+        String base = gateway;
+        String token = gatewayToken;
+        worker.execute(() -> {
+            String details;
+            try {
+                JSONObject data = gatewayRequest(base, token, "/v1/limits", null);
+                details = "Баланс: " + data.getInt("credits") + " кредитів. Орієнтир за 3 с: "
+                    + data.getInt("reference_cost") + ". Basic: +100 кредитів на день вручну, максимум 7 отримань."
+                    + (data.optBoolean("free_mode_available") ? "" : "\nСервер не підтвердив безкоштовний режим.");
+            } catch (Exception error) {
+                details = "Баланс недоступний. Перевір адресу сервера та код доступу.";
+            }
+            String message = details;
+            runOnUiThread(() -> {
+                if (!isDestroyed()) new AlertDialog.Builder(this).setTitle("Magic Hour")
+                    .setMessage(message).setPositiveButton("Готово", null).show();
+            });
+        });
+    }
+
     private void startGeneration() {
+        int selected = provider;
+        if (selected == COLAB_MODE || (selected == MAGIC && gateway.isEmpty())) {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(selected == MAGIC ? MAGIC_WEB : COLAB)));
+            return;
+        }
         String text = prompt.getText().toString().trim();
         if (text.isEmpty() || text.codePointCount(0, text.length()) > 1200) {
             prompt.setError("Введи від 1 до 1200 символів.");
@@ -357,16 +465,18 @@ public final class MainActivity extends Activity {
         }
         String shape = aspect.getSelectedItem().toString();
         String length = duration.getSelectedItem().toString();
+        String base = gateway;
+        String token = gatewayToken;
         busy = true;
-        generate.setEnabled(false);
+        refresh();
         status.setText("Перевіряю сервер і запускаю генерацію…");
         worker.execute(() -> {
             try {
-                URL result = requestVideo(text, shape, length);
+                URL result = selected == MAGIC ? magicVideo(base, token, text, shape) : requestVideo(text, shape, length);
                 runOnUiThread(() -> {
                     if (isDestroyed()) return;
                     busy = false;
-                    generate.setEnabled(direct);
+                    refresh();
                     video = Uri.parse(result.toString());
                     player.setVisibility(View.VISIBLE);
                     player.setVideoURI(video);
@@ -378,11 +488,72 @@ public final class MainActivity extends Activity {
                 runOnUiThread(() -> {
                     if (isDestroyed()) return;
                     busy = false;
-                    generate.setEnabled(direct);
-                    status.setText("Сервер не повернув відео. Спробуй знову або відкрий Colab.");
+                    refresh();
+                    status.setText(error instanceof GatewayFailure ? error.getMessage()
+                        : "Сервер не повернув відео. Перевір вибраний генератор.");
                 });
             }
         });
+    }
+
+    private static final class GatewayFailure extends IOException {
+        GatewayFailure(String message) { super(message); }
+    }
+
+    private static JSONObject gatewayRequest(String base, String token, String path, JSONObject body)
+            throws Exception {
+        HttpURLConnection connection = open(base + path);
+        connection.setReadTimeout(25000);
+        connection.setRequestProperty("Authorization", "Bearer " + token);
+        try {
+            if (body != null) {
+                connection.setRequestMethod("POST");
+                connection.setDoOutput(true);
+                connection.setRequestProperty("Content-Type", "application/json");
+                try (OutputStream stream = connection.getOutputStream()) {
+                    stream.write(body.toString().getBytes(StandardCharsets.UTF_8));
+                }
+            }
+            int status = connection.getResponseCode();
+            if (status == 402) throw new GatewayFailure("Не вистачає кредитів Magic Hour.");
+            if (status == 429) throw new GatewayFailure("Magic Hour обмежив частоту запитів. Спробуй пізніше.");
+            if (status == 409) throw new GatewayFailure("Сервер не підтвердив безкоштовний режим.");
+            if (status == 401) throw new GatewayFailure("Сервер відхилив код доступу.");
+            if (status != 200 && status != 202) throw new IOException("Gateway status " + status);
+            try (BufferedReader reader = new BufferedReader(new InputStreamReader(
+                    connection.getInputStream(), StandardCharsets.UTF_8))) {
+                StringBuilder result = new StringBuilder();
+                String line;
+                while ((line = reader.readLine()) != null) result.append(line);
+                return new JSONObject(result.toString());
+            }
+        } finally {
+            connection.disconnect();
+        }
+    }
+
+    private static URL magicVideo(String base, String token, String prompt, String aspect) throws Exception {
+        JSONObject body = new JSONObject().put("prompt", prompt).put("aspect", aspect);
+        String id = gatewayRequest(base, token, "/v1/videos", body).getString("id");
+        if (!id.matches("[A-Za-z0-9_-]{1,128}")) throw new IOException("Invalid video ID");
+        for (int attempt = 0; attempt < 60; attempt++) {
+            Thread.sleep(3000);
+            JSONObject job = gatewayRequest(base, token, "/v1/videos/" + id, null);
+            switch (job.getString("status")) {
+                case "complete":
+                    URL output = new URL(job.getString("url"));
+                    if (!"https".equals(output.getProtocol()) || output.getUserInfo() != null) {
+                        throw new IOException("Unexpected video URL");
+                    }
+                    return output;
+                case "error":
+                case "canceled":
+                    throw new GatewayFailure("Magic Hour не завершив генерацію.");
+                default:
+                    break;
+            }
+        }
+        throw new GatewayFailure("Magic Hour ще обробляє відео. Перевір проєкти на сайті.");
     }
 
     private static URL requestVideo(String prompt, String aspect, String duration) throws Exception {
